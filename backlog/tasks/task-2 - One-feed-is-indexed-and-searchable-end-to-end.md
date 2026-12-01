@@ -1,7 +1,7 @@
 ---
 id: TASK-2
 title: One feed is indexed and searchable end to end
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -24,10 +24,10 @@ Checkpoint 1. A working slice must exist early, and it must use the real identit
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Polling one feed uses conditional GET and stores items as stage-1 articles keyed by uuid5 of the normalized URL, with every URL form recorded as an alias
-- [ ] #2 Each stored article has a tsvector (title and summary) and an e5 embedding of 'passage: title. summary'
-- [ ] #3 GET /search returns hybrid results fused with RRF
-- [ ] #4 A table-driven test covers URL normalization (tracking parameters, http/https, fragments, per-source keep rules)
-- [ ] #5 A test shows that polling the same feed twice leaves row counts and updated_at unchanged
-- [ ] #6 discovered_at and indexed_at are recorded on every article
+- [x] #1 Polling one feed uses conditional GET and stores items as stage-1 articles keyed by uuid5 of the normalized URL, with every URL form recorded as an alias
+- [x] #2 Each stored article has a tsvector (title and summary) and an e5 embedding of 'passage: title. summary'
+- [x] #3 GET /search returns hybrid results fused with RRF
+- [x] #4 A table-driven test covers URL normalization (tracking parameters, http/https, fragments, per-source keep rules)
+- [x] #5 A test shows that polling the same feed twice leaves row counts and updated_at unchanged
+- [x] #6 discovered_at and indexed_at are recorded on every article
 <!-- AC:END -->

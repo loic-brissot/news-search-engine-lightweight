@@ -3,9 +3,12 @@ import signal
 import sys
 import threading
 
-from newsearch.config import ConfigError, load_sources_config, sync_sources
+import httpx
+
+from newsearch.config import ConfigError, SourcesFileConfig, load_sources_config, sync_sources
 from newsearch.db import get_connection
 from newsearch.embeddings import load_embedding_model, verify_embedding_model
+from newsearch.ingest.poller import poll_feed
 from newsearch.migrations import run_migrations
 from newsearch.settings import get_settings
 
@@ -14,6 +17,37 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+def poll_all_enabled_feeds(
+    database_url: str,
+    sources_cfg: SourcesFileConfig,
+    model,
+    *,
+    model_id: str,
+    stop_event: threading.Event | None = None,
+) -> None:
+    """Poll each enabled source's feeds once."""
+    with get_connection(database_url) as conn:
+        with httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            for source in sources_cfg.sources:
+                if not source.enabled:
+                    continue
+                for feed in source.feeds:
+                    if stop_event and stop_event.is_set():
+                        return
+                    result = poll_feed(conn, client, source, feed, model, model_id=model_id)
+                    logger.info(
+                        "Polled %s (%s): status=%s seen=%d inserted=%d updated=%d unchanged=%d rejected=%d",
+                        result.source_id,
+                        result.feed_url,
+                        result.http_status,
+                        result.items_seen,
+                        result.inserted,
+                        result.updated,
+                        result.unchanged,
+                        result.rejected,
+                    )
 
 
 def main() -> int:
@@ -43,9 +77,19 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    logger.info("Worker ready (skeleton idle loop)")
+    logger.info("Worker polling loop started")
     while not stop_event.is_set():
-        stop_event.wait(timeout=30.0)
+        try:
+            poll_all_enabled_feeds(
+                settings.database_url,
+                sources_cfg,
+                model,
+                model_id=settings.embedding_model,
+                stop_event=stop_event,
+            )
+        except Exception:
+            logger.exception("Unhandled error in worker poll cycle")
+        stop_event.wait(timeout=600.0)
 
     logger.info("Worker stopped cleanly")
     return 0
