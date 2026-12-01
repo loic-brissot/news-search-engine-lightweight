@@ -5,11 +5,12 @@ import re
 import statistics
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Sequence
+from typing import Mapping, Sequence
 from uuid import UUID
 
 from pydantic import BaseModel
 
+from newsearch.eval.queries import EvalQuery
 from newsearch.schema import SearchResult
 
 _PUNCT_RE = re.compile(r"[^\w\s]", flags=re.UNICODE)
@@ -190,3 +191,143 @@ def compute_label_free_metrics(
         latency_p50_ms=percentile(latencies, 50.0),
         latency_p95_ms=percentile(latencies, 95.0),
     )
+
+
+def compute_dcg(relevances: Sequence[int], *, k: int = 10) -> float:
+    """Compute Discounted Cumulative Gain at k using 2^rel - 1 gain."""
+    if k <= 0:
+        return 0.0
+    total = 0.0
+    for rank, rel in enumerate(relevances[:k], start=1):
+        if rel > 0:
+            total += ((2**rel) - 1) / math.log2(rank + 1)
+    return total
+
+
+def compute_ndcg_at_k(
+    ranked_ids: Sequence[UUID],
+    grades: Mapping[UUID, int],
+    *,
+    k: int = 10,
+) -> float:
+    """Compute nDCG@k for graded relevance labels (0/1/2). Unlabelled items count as 0."""
+    if k <= 0:
+        return 0.0
+    relevances = [int(grades.get(aid, 0)) for aid in ranked_ids[:k]]
+    dcg = compute_dcg(relevances, k=k)
+    ideal_relevances = sorted((int(g) for g in grades.values() if g > 0), reverse=True)[:k]
+    idcg = compute_dcg(ideal_relevances, k=k)
+    if idcg == 0.0:
+        return 0.0
+    return dcg / idcg
+
+
+def compute_precision_at_k(
+    ranked_ids: Sequence[UUID],
+    grades: Mapping[UUID, int],
+    *,
+    k: int = 5,
+) -> float:
+    """Compute P@k with binary relevance (grade >= 1)."""
+    if k <= 0:
+        return 0.0
+    hits = sum(1 for aid in ranked_ids[:k] if grades.get(aid, 0) >= 1)
+    return hits / k
+
+
+def compute_recall_at_k(
+    ranked_ids: Sequence[UUID],
+    grades: Mapping[UUID, int],
+    *,
+    k: int = 10,
+) -> float:
+    """Compute Recall@k over the pooled judged relevant set (grade >= 1)."""
+    if k <= 0:
+        return 0.0
+    relevant_ids = {aid for aid, g in grades.items() if g >= 1}
+    if not relevant_ids:
+        return 0.0
+    hits = sum(1 for aid in ranked_ids[:k] if aid in relevant_ids)
+    return hits / len(relevant_ids)
+
+
+class LabelledMetrics(BaseModel):
+    """Aggregated labelled ranking quality metrics for one configuration (D23, D25)."""
+
+    config_name: str
+    query_count: int
+    ndcg_at_10: float
+    precision_at_5: float
+    recall_at_10: float
+
+
+class LanguageIndicativeMetrics(BaseModel):
+    """Per-language labelled metrics, explicitly marked as indicative only (D23, D25)."""
+
+    language: str
+    query_count: int
+    indicative_only: bool = True
+    metrics_by_config: dict[str, LabelledMetrics]
+
+
+def compute_labelled_metrics(
+    config_name: str,
+    runs: Sequence[QueryRunRecord],
+    grades_by_query: Mapping[str, Mapping[UUID, int]],
+) -> LabelledMetrics:
+    """Compute mean nDCG@10, P@5, and Recall@10 across a sequence of query runs."""
+    if not runs:
+        return LabelledMetrics(
+            config_name=config_name,
+            query_count=0,
+            ndcg_at_10=0.0,
+            precision_at_5=0.0,
+            recall_at_10=0.0,
+        )
+
+    ndcgs: list[float] = []
+    p5s: list[float] = []
+    r10s: list[float] = []
+
+    for run in runs:
+        grades = grades_by_query.get(run.query_id, {})
+        ranked_ids = [r.id for r in run.results]
+        ndcgs.append(compute_ndcg_at_k(ranked_ids, grades, k=10))
+        p5s.append(compute_precision_at_k(ranked_ids, grades, k=5))
+        r10s.append(compute_recall_at_k(ranked_ids, grades, k=10))
+
+    return LabelledMetrics(
+        config_name=config_name,
+        query_count=len(runs),
+        ndcg_at_10=statistics.mean(ndcgs),
+        precision_at_5=statistics.mean(p5s),
+        recall_at_10=statistics.mean(r10s),
+    )
+
+
+def compute_per_language_labelled_metrics(
+    runs_by_config: Mapping[str, Sequence[QueryRunRecord]],
+    queries: Sequence[EvalQuery],
+    grades_by_query: Mapping[str, Mapping[UUID, int]],
+) -> dict[str, LanguageIndicativeMetrics]:
+    """Compute per-language labelled metrics across configs (marked indicative only)."""
+    query_ids_by_lang: dict[str, list[str]] = {}
+    for q_item in queries:
+        query_ids_by_lang.setdefault(q_item.language, []).append(q_item.id)
+
+    per_lang: dict[str, LanguageIndicativeMetrics] = {}
+    for lang, qids in sorted(query_ids_by_lang.items()):
+        qid_set = set(qids)
+        metrics_by_config: dict[str, LabelledMetrics] = {}
+        for cfg, runs in runs_by_config.items():
+            lang_runs = [r for r in runs if r.query_id in qid_set]
+            metrics_by_config[cfg] = compute_labelled_metrics(cfg, lang_runs, grades_by_query)
+
+        per_lang[lang] = LanguageIndicativeMetrics(
+            language=lang,
+            query_count=len(qids),
+            indicative_only=True,
+            metrics_by_config=metrics_by_config,
+        )
+
+    return per_lang
