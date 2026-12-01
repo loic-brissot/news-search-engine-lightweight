@@ -249,6 +249,29 @@ def test_collapse_near_duplicates_by_cosine_and_normalized_title():
     assert collapsed[0].also_reported_by[1].source == "dw"
 
 
+def test_collapse_near_duplicates_accepts_pgvector_vector():
+    from pgvector import Vector
+
+    c1 = _make_candidate(
+        title="ECB holds rates steady",
+        source_id="bbc",
+        embedding=Vector([1.0, 0.0, 0.0, 0.0]),
+        rrf_score=0.04,
+    )
+    c2 = _make_candidate(
+        title="Central bank keeps rates unchanged",
+        source_id="guardian",
+        embedding=Vector([0.96, 0.28, 0.0, 0.0]),
+        rrf_score=0.035,
+    )
+
+    collapsed = collapse_near_duplicates([c1, c2], cosine_threshold=0.92)
+    assert len(collapsed) == 1
+    assert len(collapsed[0].also_reported_by) == 1
+    assert collapsed[0].also_reported_by[0].source == "guardian"
+    assert collapsed[0].also_reported_by[0].similarity >= 0.92
+
+
 def test_apply_source_cap_max_3_per_page_unless_unfillable():
     # 5 BBC + 4 Guardian + 2 DW + 2 NPR = 13 items
     cands = (
