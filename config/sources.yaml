@@ -1,0 +1,61 @@
+sources:
+  - id: bbc
+    name: BBC News
+    homepage: https://www.bbc.com
+    country: GB
+    feeds:
+      - url: https://feeds.bbci.co.uk/news/world/rss.xml
+        language: en
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.bbc.com
+      - www.bbc.co.uk
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.9
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: france24
+    name: France 24
+    homepage: https://www.france24.com
+    country: FR
+    feeds:
+      - url: https://www.france24.com/fr/rss
+        language: fr
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.france24.com
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: dw
+    name: Deutsche Welle
+    homepage: https://www.dw.com
+    country: DE
+    feeds:
+      - url: https://rss.dw.com/rdf/rss-de-all
+        language: de
+        section: all
+        poll_interval: 600
+    article_hosts:
+      - www.dw.com
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true

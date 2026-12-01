@@ -1,7 +1,7 @@
 ---
 id: TASK-1
 title: Local stack starts with the schema and source config applied
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -23,9 +23,9 @@ Every later stage needs a running Postgres with pgvector, the full schema, and p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 docker compose up starts postgres (pgvector), worker and api from one image
-- [ ] #2 Numbered SQL migrations are applied at startup and recorded in schema_migrations; rerunning applies nothing
-- [ ] #3 config/sources.yaml with at least 3 feeds (EN, FR, DE) is validated by Pydantic at startup and an invalid file stops startup with a clear error
-- [ ] #4 Valid sources are synced into the sources table
-- [ ] #5 The embedding model is downloaded at image build time so the stack runs offline
+- [x] #1 docker compose up starts postgres (pgvector), worker and api from one image
+- [x] #2 Numbered SQL migrations are applied at startup and recorded in schema_migrations; rerunning applies nothing
+- [x] #3 config/sources.yaml with at least 3 feeds (EN, FR, DE) is validated by Pydantic at startup and an invalid file stops startup with a clear error
+- [x] #4 Valid sources are synced into the sources table
+- [x] #5 The embedding model is downloaded at image build time so the stack runs offline
 <!-- AC:END -->
