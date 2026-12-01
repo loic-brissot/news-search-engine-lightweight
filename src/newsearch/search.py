@@ -24,7 +24,7 @@ from newsearch.schema import (
     SearchResultSource,
 )
 
-SearchMode = Literal["hybrid", "lexical", "semantic"]
+SearchMode = Literal["hybrid", "lexical", "semantic", "hybrid_no_body"]
 FreshnessLevel = Literal["off", "normal", "high"]
 
 FRESHNESS_PARAMS: dict[str, tuple[float, float]] = {
@@ -424,8 +424,8 @@ def search_articles(
     as_of: datetime | None = None,
     log_query: bool = False,
 ) -> SearchResponse:
-    """Run lexical, semantic, or hybrid RRF search with re-ranking, collapsing, and source cap (D17-D22)."""
-    if mode not in ("hybrid", "lexical", "semantic"):
+    """Run lexical, semantic, hybrid, or hybrid_no_body RRF search with re-ranking, collapsing, and source cap (D17-D22)."""
+    if mode not in ("hybrid", "lexical", "semantic", "hybrid_no_body"):
         raise ValueError(f"Unsupported search mode: {mode!r}")
     if freshness not in ("off", "normal", "high"):
         raise ValueError(f"Unsupported freshness level: {freshness!r}")
@@ -448,7 +448,7 @@ def search_articles(
     effective_from = date_from if date_from is not None else parsed.after
     effective_to = date_to if date_to is not None else parsed.before
 
-    q_vec = embed_query(model, q_clean) if mode in ("hybrid", "semantic") else None
+    q_vec = embed_query(model, q_clean) if mode in ("hybrid", "semantic", "hybrid_no_body") else None
 
     where_sql, filter_params = _build_filter_clauses(
         lang=effective_lang,
@@ -469,16 +469,23 @@ def search_articles(
             " || websearch_to_tsquery('simple'::regconfig, %(q)s))"
         )
 
-    if mode in ("hybrid", "lexical"):
+    tsv_expr = (
+        "(setweight(to_tsvector(a.ts_config, a.title), 'A')"
+        " || setweight(to_tsvector(a.ts_config, COALESCE(a.summary, '')), 'B'))"
+        if mode == "hybrid_no_body"
+        else "a.tsv"
+    )
+
+    if mode in ("hybrid", "lexical", "hybrid_no_body"):
         lexical_raw_sql = f"""
         SELECT
             a.article_id,
-            ts_rank(a.tsv, lq.query) AS lex_score,
+            ts_rank({tsv_expr}, lq.query) AS lex_score,
             a.published_at
         FROM articles a
         CROSS JOIN lex_q lq
         WHERE {where_sql}
-          AND a.tsv @@ lq.query
+          AND {tsv_expr} @@ lq.query
         ORDER BY lex_score DESC, a.published_at DESC
         LIMIT 100
         """
@@ -491,7 +498,7 @@ def search_articles(
         WHERE false
         """
 
-    if mode in ("hybrid", "semantic"):
+    if mode in ("hybrid", "semantic", "hybrid_no_body"):
         semantic_raw_sql = f"""
         SELECT
             a.article_id,
@@ -511,6 +518,12 @@ def search_articles(
         """
 
     as_of_clause = "WHERE indexed_at <= %(as_of)s" if as_of is not None else ""
+
+    matched_body_expr = (
+        "false"
+        if mode == "hybrid_no_body"
+        else "(f.lex_rank IS NOT NULL AND a.body IS NOT NULL AND to_tsvector(a.ts_config, a.body) @@ lq.query)"
+    )
 
     sql = f"""
     WITH lex_q AS (
@@ -569,7 +582,7 @@ def search_articles(
         f.sem_rank,
         (f.lex_rank IS NOT NULL AND to_tsvector(a.ts_config, a.title) @@ lq.query) AS matched_title,
         (f.lex_rank IS NOT NULL AND to_tsvector(a.ts_config, COALESCE(a.summary, '')) @@ lq.query) AS matched_summary,
-        (f.lex_rank IS NOT NULL AND a.body IS NOT NULL AND to_tsvector(a.ts_config, a.body) @@ lq.query) AS matched_body,
+        {matched_body_expr} AS matched_body,
         e.embedding,
         c.candidates_lexical,
         c.candidates_semantic,
