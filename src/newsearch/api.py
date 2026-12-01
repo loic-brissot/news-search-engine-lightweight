@@ -1,12 +1,16 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 
 from newsearch.config import load_sources_config, sync_sources
 from newsearch.db import get_connection
 from newsearch.embeddings import load_embedding_model, verify_embedding_model
 from newsearch.migrations import run_migrations
+from newsearch.schema import SearchResponse
+from newsearch.search import search_articles
 from newsearch.settings import Settings, get_settings
 
 logging.basicConfig(
@@ -59,3 +63,32 @@ def health() -> dict:
         "model": settings.embedding_model,
         "enabled_sources": enabled_sources,
     }
+
+
+@app.get("/search", response_model=SearchResponse)
+def search(
+    q: str = Query(..., min_length=1, description="Search query"),
+    lang: Optional[str] = Query(default=None, description="Optional ISO language code filter"),
+    sources: Optional[list[str]] = Query(default=None, description="Optional source ID filters"),
+    from_: Optional[datetime] = Query(default=None, alias="from", description="Start published_at"),
+    to: Optional[datetime] = Query(default=None, description="End published_at"),
+    limit: int = Query(default=10, ge=1, le=20),
+    offset: int = Query(default=0, ge=0, le=100),
+) -> SearchResponse:
+    settings: Settings = app.state.settings
+    model = getattr(app.state, "model", None)
+    if model is None:
+        raise HTTPException(status_code=503, detail="Embedding model not loaded")
+
+    with get_connection(settings.database_url) as conn:
+        return search_articles(
+            conn,
+            model,
+            q,
+            lang=lang,
+            sources=sources,
+            date_from=from_,
+            date_to=to,
+            limit=limit,
+            offset=offset,
+        )
