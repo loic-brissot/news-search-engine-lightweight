@@ -66,8 +66,30 @@ class SearchResultSource(BaseModel):
     name: str
 
 
+class AlsoReportedBy(BaseModel):
+    """Collapsed near-duplicate source reference (D20)."""
+
+    source: str
+    url: str
+    similarity: float
+
+
+class ExplainInfo(BaseModel):
+    """Per-result ranking explanation returned when explain=true (D20)."""
+
+    lexical_rank: Optional[int] = None
+    semantic_rank: Optional[int] = None
+    rrf_score: float
+    age_hours: float
+    recency_factor: float
+    trust_factor: float
+    final_score: float
+    collapsed_count: int = 0
+    demoted_by_source_cap: bool = False
+
+
 class SearchResult(BaseModel):
-    """API search result item (D6, D22)."""
+    """API search result item (D6, D20, D22)."""
 
     id: UUID
     title: str
@@ -79,9 +101,11 @@ class SearchResult(BaseModel):
     summary: Optional[str] = None
     matched_in: list[str] = Field(default_factory=list)
     body_indexed: bool = False
+    also_reported_by: list[AlsoReportedBy] = Field(default_factory=list)
     score: float
     lexical_rank: Optional[int] = None
     semantic_rank: Optional[int] = None
+    explain: Optional[ExplainInfo] = None
 
 
 class SearchResponse(BaseModel):
@@ -94,3 +118,50 @@ class SearchResponse(BaseModel):
     candidates_semantic: int
     index_as_of: Optional[datetime] = None
     took_ms: int
+
+
+class ArticleDetail(BaseModel):
+    """GET /articles/{id} response, following duplicate_of and never returning body (D6, D11, D22)."""
+
+    id: UUID
+    title: str
+    url: str
+    canonical_url: Optional[str] = None
+    source: SearchResultSource
+    published_at: datetime
+    published_at_source: PublishedAtSource
+    language: str
+    language_source: LanguageSource
+    summary: Optional[str] = None
+    body_status: BodyStatus
+    body_indexed: bool = False
+    discovered_at: datetime
+    indexed_at: datetime
+
+
+class SourceCoverage(BaseModel):
+    """Per-source coverage summary for GET /sources (D8, D22)."""
+
+    source_id: str
+    name: str
+    homepage: str
+    country: str
+    enabled: bool
+    fetch_body: bool
+    paywalled: bool
+    trust_weight: float
+    languages: list[str] = Field(default_factory=list)
+    article_count: int = 0
+    body_fetched_count: int = 0
+    body_coverage: float = 0.0
+    body_status_counts: dict[str, int] = Field(default_factory=dict)
+    last_poll_at: Optional[datetime] = None
+    latest_article_at: Optional[datetime] = None
+
+
+class SourcesResponse(BaseModel):
+    """Top-level GET /sources response (D22)."""
+
+    sources: list[SourceCoverage]
+    total_sources: int
+    total_articles: int
