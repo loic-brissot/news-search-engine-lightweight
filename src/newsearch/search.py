@@ -143,8 +143,21 @@ def normalize_title(title: str) -> str:
     return _WHITESPACE_RE.sub(" ", norm).strip()
 
 
-def cosine_similarity(vec_a: Sequence[float] | None, vec_b: Sequence[float] | None) -> float | None:
+def _coerce_vector(vec: Sequence[float] | Any | None) -> Sequence[float] | None:
+    """Convert pgvector.Vector (to_list) or numpy.ndarray (tolist) to a Python sequence."""
+    if vec is None:
+        return None
+    if hasattr(vec, "to_list"):
+        return vec.to_list()
+    if hasattr(vec, "tolist"):
+        return vec.tolist()
+    return vec
+
+
+def cosine_similarity(vec_a: Sequence[float] | Any | None, vec_b: Sequence[float] | Any | None) -> float | None:
     """Compute cosine similarity between two vectors, returning None if either is missing."""
+    vec_a = _coerce_vector(vec_a)
+    vec_b = _coerce_vector(vec_b)
     if vec_a is None or vec_b is None:
         return None
     if len(vec_a) != len(vec_b) or len(vec_a) == 0:
@@ -673,7 +686,7 @@ def search_articles(
                 rrf_score=float(rrf_score),
                 lexical_rank=lex_rank,
                 semantic_rank=sem_rank,
-                embedding=embedding.tolist() if hasattr(embedding, "tolist") else embedding,
+                embedding=_coerce_vector(embedding),
             )
         )
 
