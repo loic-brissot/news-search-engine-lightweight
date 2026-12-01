@@ -165,3 +165,97 @@ class SourcesResponse(BaseModel):
     sources: list[SourceCoverage]
     total_sources: int
     total_articles: int
+
+
+class DelaySummary(BaseModel):
+    """Percentile summary for a single delay segment (D24)."""
+
+    count: int = 0
+    clamped_count: int = 0
+    p50: Optional[float] = None
+    p95: Optional[float] = None
+    max: Optional[float] = None
+
+
+class DelayBucket(BaseModel):
+    """15-minute bucketed delay summary (D24)."""
+
+    bucket_start: datetime
+    segments: dict[str, DelaySummary]
+
+
+class FreshnessScopeStats(BaseModel):
+    """Freshness metrics for a scope (global or a single source) (D24)."""
+
+    summary_1h: dict[str, DelaySummary]
+    summary_24h: dict[str, DelaySummary]
+    buckets_15m: list[DelayBucket]
+
+
+class FreshnessStats(BaseModel):
+    """Global and per-source freshness metrics over 24h (D24)."""
+
+    window_hours: int = 24
+    bucket_minutes: int = 15
+    global_stats: FreshnessScopeStats
+    by_source: dict[str, FreshnessScopeStats]
+
+
+class SourceStaleness(BaseModel):
+    """Per-source staleness metrics (D24)."""
+
+    source_id: str
+    source_name: str
+    enabled: bool
+    last_poll_at: Optional[datetime] = None
+    seconds_since_last_poll: Optional[float] = None
+    last_article_at: Optional[datetime] = None
+    seconds_since_last_article: Optional[float] = None
+    consecutive_failures: int = 0
+
+
+class BodyCoverageBreakdown(BaseModel):
+    """Body coverage counts and ratio for a slice (D8)."""
+
+    total: int = 0
+    fetched: int = 0
+    coverage_ratio: float = 0.0
+    by_status: dict[str, int] = Field(default_factory=dict)
+
+
+class BodyCoverageStats(BaseModel):
+    """Body coverage broken down by reason, source, and language (D8)."""
+
+    total_articles: int = 0
+    fetched_articles: int = 0
+    coverage_ratio: float = 0.0
+    by_status: dict[str, int] = Field(default_factory=dict)
+    by_source: dict[str, BodyCoverageBreakdown] = Field(default_factory=dict)
+    by_language: dict[str, BodyCoverageBreakdown] = Field(default_factory=dict)
+
+
+class LanguageConflictStats(BaseModel):
+    """Language conflict counts (D10)."""
+
+    total: int = 0
+    by_source: dict[str, int] = Field(default_factory=dict)
+
+
+class ExcludedCounts(BaseModel):
+    """Counts of rows excluded from freshness/publication metrics (D24)."""
+
+    ccnews_articles: int = 0
+    discovered_date_articles: int = 0
+
+
+class StatsResponse(BaseModel):
+    """Top-level GET /stats response (D8, D10, D13, D22, D24)."""
+
+    generated_at: datetime
+    freshness: FreshnessStats
+    staleness: list[SourceStaleness]
+    body_coverage: BodyCoverageStats
+    queue: dict[str, int] = Field(default_factory=dict)
+    rejections: dict[str, int] = Field(default_factory=dict)
+    language_conflicts: LanguageConflictStats
+    excluded_from_freshness: ExcludedCounts

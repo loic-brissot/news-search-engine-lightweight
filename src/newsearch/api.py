@@ -18,9 +18,11 @@ from newsearch.schema import (
     SearchResultSource,
     SourceCoverage,
     SourcesResponse,
+    StatsResponse,
 )
 from newsearch.search import FreshnessLevel, search_articles
 from newsearch.settings import Settings, get_settings
+from newsearch.stats import compute_stats
 
 logging.basicConfig(
     level=logging.INFO,
@@ -267,6 +269,13 @@ def health() -> dict:
         ),
         "last_poll_age_seconds": last_poll_age_seconds,
     }
+
+
+@app.get("/stats", response_model=StatsResponse)
+def stats() -> StatsResponse:
+    settings: Settings = app.state.settings
+    with get_connection(settings.database_url) as conn:
+        return compute_stats(conn)
 
 
 @app.get("/search", response_model=SearchResponse)
