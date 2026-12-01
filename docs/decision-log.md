@@ -101,6 +101,11 @@ Context: take-home for a senior data engineering role at Linkup. Strict 4-hour b
   3. Filter on the record header first: compare the host in `WARC-Target-URI` with the configured `article_hosts`. This is a string check with no HTML parsing, and it drops most records.
   4. Only for records that match: extract with `trafilatura` (title, date, body), detect the language, then pass them through the same normalizer and upsert as the RSS path.
 - **How the yield is estimated:** download one or two files and count total records, records on our hosts, and records with an extractable title and date, broken down by language. Yield per file times the number of files we accept to download gives the projected corpus. Go/no-go rule set before the spike: at least about 200 usable articles per file, so that about 10 files add around 20,000 articles.
+- **Measured spike result (2026-12-01, `python -m newsearch.ccnews_yield`):**
+  - Streamed 2 recent CC-NEWS WARC files without storing them to disk (`crawl-data/CC-NEWS/2026/12/CC-NEWS-20261201073237-00139.warc.gz` and `CC-NEWS-20261201092145-00140.warc.gz`): **88,482 total records** (**44,240 `response` records**), ~77 s per file.
+  - **Current `config/sources.yaml` (4 `article_hosts` across 3 publishers: `www.bbc.com`, `www.bbc.co.uk`, `www.france24.com`, `www.dw.com`):** 0 host-matched records, 0 usable articles (0.0/file; EN: 0, FR: 0, DE: 0). **10-file projection: 0 articles.**
+  - **Expanded 26-host EN/FR/DE news publisher set** (26 major EN/FR/DE hosts): 22 host-matched records, 22 usable articles with extractable title and date (**11.0/file**; EN: 12, DE: 10, FR: 0). **10-file projection: 110 usable articles** (EN: 60, DE: 50, FR: 0).
+  - **Go/no-go decision: NO-GO** (both 0.0/file and 11.0/file are far below the 200 usable articles/file threshold; CC-NEWS is too dilute for a small curated publisher list). Per D5 and D25, M7 (CC-NEWS backfill) is cut.
 - **Reason:**
   - RSS alone gives a small corpus (about 1,500 articles at first poll, growing slowly), which makes ranking evaluation weak.
   - A batch writer next to a streaming writer tests the write path from a second direction: an older CC-NEWS copy must never overwrite a fresher RSS record. That's exactly the risk ranked first in D2.

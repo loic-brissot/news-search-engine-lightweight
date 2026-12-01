@@ -1,7 +1,7 @@
 ---
 id: TASK-4
 title: CC-NEWS yield is measured against the go/no-go rule
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -24,7 +24,7 @@ The CC-NEWS backfill (D5) is only worth building if enough records match our pub
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One or two recent CC-NEWS WARC files are streamed, not stored, and counted: total records, records on configured article_hosts, records with extractable title and date, by language
-- [ ] #2 Projected corpus size for about 10 files is computed
-- [ ] #3 The go/no-go result (threshold: about 200 usable articles per file) is recorded in the decision log under D5
+- [x] #1 One or two recent CC-NEWS WARC files are streamed, not stored, and counted: total records, records on configured article_hosts, records with extractable title and date, by language
+- [x] #2 Projected corpus size for about 10 files is computed
+- [x] #3 The go/no-go result (threshold: about 200 usable articles per file) is recorded in the decision log under D5
 <!-- AC:END -->
