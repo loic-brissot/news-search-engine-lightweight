@@ -3,6 +3,7 @@ from __future__ import annotations
 import calendar
 import hashlib
 import html
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -12,20 +13,30 @@ from typing import Any
 import feedparser
 import httpx
 import psycopg
+from pydantic import ValidationError
 
-from newsearch.config import FeedConfig, SourceConfig
+from newsearch.config import FeedConfig, SourceConfig, SourcesFileConfig
 from newsearch.embeddings import DEFAULT_MODEL_NAME
-from newsearch.lang import ts_config_for_language
+from newsearch.lang import detect_article_language
 from newsearch.schema import FeedItemRecord
-from newsearch.store import upsert_feed_item
-from newsearch.urls import article_id_for_url, normalize_url
+from newsearch.store import RawArchive, record_rejected_item, upsert_feed_item
+from newsearch.urls import article_id_for_url, extract_host, normalize_url
 
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "LinkupNewsBot/0.1 (+https://github.com/newsearch)"
+DEFAULT_METADATA_RETENTION_DAYS = 730
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
 _MIN_VALID_DATE = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
+class RejectItemError(ValueError):
+    """Deterministic validation/normalization error with a reason code for quarantine."""
+
+    def __init__(self, reason_code: str, message: str):
+        super().__init__(message)
+        self.reason_code = reason_code
 
 
 @dataclass(frozen=True)
@@ -37,8 +48,18 @@ class PollResult:
     inserted: int = 0
     updated: int = 0
     unchanged: int = 0
+    dropped_offsite: int = 0
+    dropped_too_old: int = 0
     rejected: int = 0
     error: str | None = None
+    raw_key: str | None = None
+
+
+@dataclass(frozen=True)
+class ReplayResult:
+    attempted: int = 0
+    replayed: int = 0
+    still_failed: int = 0
 
 
 def strip_html(raw_html: str | None) -> str:
@@ -134,15 +155,19 @@ def entry_to_feed_item(
     """Convert a parsed feedparser entry into a validated FeedItemRecord."""
     raw_link = (entry.get("link") or "").strip()
     if not raw_link:
-        raise ValueError("Feed entry missing link")
+        raise RejectItemError("missing_link", "Feed entry missing link")
 
     raw_title = strip_html(entry.get("title"))
     if not raw_title:
-        raise ValueError("Feed entry missing title")
+        raise RejectItemError("missing_title", "Feed entry missing title")
 
     strip_params = source.url_rules.strip_params
     keep_params = source.url_rules.keep_params
-    norm_url = normalize_url(raw_link, strip_params=strip_params, keep_params=keep_params)
+    try:
+        norm_url = normalize_url(raw_link, strip_params=strip_params, keep_params=keep_params)
+    except ValueError as exc:
+        raise RejectItemError("invalid_url", str(exc)) from exc
+
     aliases = _extract_entry_aliases(
         entry,
         norm_url,
@@ -167,8 +192,8 @@ def entry_to_feed_item(
         published_at_source = "discovered"
 
     feed_hash = _compute_feed_hash(raw_title, clean_summary, feed_published_at)
-    language = feed.language
-    ts_config = ts_config_for_language(language)
+    lang_text = f"{raw_title}. {clean_summary}" if clean_summary else raw_title
+    lang_decision = detect_article_language(lang_text, feed_lang=feed.language)
     body_status = "pending" if source.fetch_body else "disabled_by_config"
 
     return FeedItemRecord(
@@ -183,15 +208,31 @@ def entry_to_feed_item(
         feed_hash=feed_hash,
         published_at=published_at,
         published_at_source=published_at_source,
-        language=language,
-        language_source="declared",
-        language_conflict=False,
-        ts_config=ts_config,
+        language=lang_decision.language,
+        language_source=lang_decision.language_source,
+        language_conflict=lang_decision.language_conflict,
+        ts_config=lang_decision.ts_config,
         body_status=body_status,
         ingest_channel="rss",
         discovered_at=discovered_at,
         prev_poll_at=prev_poll_at,
     )
+
+
+def _classify_exception(exc: Exception) -> str:
+    if isinstance(exc, RejectItemError):
+        return exc.reason_code
+    if isinstance(exc, ValidationError):
+        return "validation_error"
+    return "unexpected_error"
+
+
+def _serialize_rejected_entry(feed_url: str, entry: Any) -> str:
+    if isinstance(entry, dict):
+        payload = {"feed_url": feed_url, "entry": dict(entry)}
+    else:
+        payload = {"feed_url": feed_url, "entry": dict(entry.items()) if hasattr(entry, "items") else str(entry)}
+    return json.dumps(payload, default=str, sort_keys=True)
 
 
 def _record_feed_poll(
@@ -206,9 +247,10 @@ def _record_feed_poll(
             """
             INSERT INTO feed_polls (
                 source_id, feed_url, polled_at, prev_poll_at, http_status,
-                items_seen, inserted, updated, unchanged, rejected, error
+                items_seen, inserted, updated, unchanged,
+                dropped_offsite, dropped_too_old, rejected, error
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 result.source_id,
@@ -220,6 +262,8 @@ def _record_feed_poll(
                 result.inserted,
                 result.updated,
                 result.unchanged,
+                result.dropped_offsite,
+                result.dropped_too_old,
                 result.rejected,
                 result.error,
             ),
@@ -235,6 +279,8 @@ def poll_feed(
     model,
     *,
     model_id: str = DEFAULT_MODEL_NAME,
+    raw_archive: RawArchive | None = None,
+    metadata_retention_days: int = DEFAULT_METADATA_RETENTION_DAYS,
 ) -> PollResult:
     """Poll a single feed using conditional GET and store items via stage-1 upsert."""
     feed_url = str(feed.url)
@@ -324,6 +370,17 @@ def poll_feed(
         _record_feed_poll(conn, result, polled_at=polled_at, prev_poll_at=prev_poll_at)
         return result
 
+    raw_key: str | None = None
+    if raw_archive is not None:
+        raw_key = raw_archive.put(
+            stage="feed",
+            source_id=source.id,
+            url=feed_url,
+            observed_at=polled_at,
+            content_type=response.headers.get("content-type", ""),
+            payload=response.content,
+        )
+
     new_etag = response.headers.get("ETag") or etag
     new_last_modified = response.headers.get("Last-Modified") or last_modified
     parsed = feedparser.parse(response.content)
@@ -331,8 +388,24 @@ def poll_feed(
     inserted = 0
     updated = 0
     unchanged = 0
+    dropped_offsite = 0
+    dropped_too_old = 0
     rejected = 0
     entries = parsed.get("entries") or []
+    oldest_allowed = polled_at - timedelta(days=metadata_retention_days)
+    allowed_hosts = set(source.article_hosts)
+
+    if parsed.get("bozo") and not entries and response.content.strip():
+        rejected += 1
+        bozo_exc = parsed.get("bozo_exception")
+        record_rejected_item(
+            conn,
+            stage="feed",
+            source_id=source.id,
+            reason_code="invalid_feed_xml",
+            error=str(bozo_exc or "Unparseable feed XML"),
+            raw_payload=response.content.decode("utf-8", errors="replace"),
+        )
 
     for entry in entries:
         try:
@@ -343,6 +416,13 @@ def poll_feed(
                 discovered_at=polled_at,
                 prev_poll_at=prev_poll_at,
             )
+            if extract_host(item.url) not in allowed_hosts:
+                dropped_offsite += 1
+                continue
+            if item.feed_published_at is not None and item.feed_published_at < oldest_allowed:
+                dropped_too_old += 1
+                continue
+
             outcome = upsert_feed_item(conn, item, model, model_id=model_id)
             if outcome.status == "inserted":
                 inserted += 1
@@ -352,7 +432,16 @@ def poll_feed(
                 unchanged += 1
         except Exception as exc:
             rejected += 1
-            logger.warning("Rejected item from %s (%s): %s", source.id, feed_url, exc)
+            reason_code = _classify_exception(exc)
+            logger.warning("Rejected item from %s (%s) [%s]: %s", source.id, feed_url, reason_code, exc)
+            record_rejected_item(
+                conn,
+                stage="feed",
+                source_id=source.id,
+                reason_code=reason_code,
+                error=str(exc),
+                raw_payload=_serialize_rejected_entry(feed_url, entry),
+            )
 
     with conn.cursor() as cur:
         cur.execute(
@@ -377,7 +466,90 @@ def poll_feed(
         inserted=inserted,
         updated=updated,
         unchanged=unchanged,
+        dropped_offsite=dropped_offsite,
+        dropped_too_old=dropped_too_old,
         rejected=rejected,
+        raw_key=raw_key,
     )
     _record_feed_poll(conn, result, polled_at=polled_at, prev_poll_at=prev_poll_at)
     return result
+
+
+def replay_rejected_items(
+    conn: psycopg.Connection,
+    sources_cfg: SourcesFileConfig,
+    model,
+    *,
+    reason_code: str | None = None,
+    stage: str = "feed",
+    model_id: str = DEFAULT_MODEL_NAME,
+) -> ReplayResult:
+    """Replay quarantined items from rejected_items and delete rows that succeed (D13)."""
+    sources_by_id = {src.id: src for src in sources_cfg.sources}
+
+    query = "SELECT id, source_id, reason_code, raw_payload FROM rejected_items WHERE stage = %s"
+    params: list[Any] = [stage]
+    if reason_code:
+        query += " AND reason_code = %s"
+        params.append(reason_code)
+    query += " ORDER BY id"
+
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        rows = cur.fetchall()
+
+    attempted = len(rows)
+    replayed = 0
+    still_failed = 0
+    now_ts = datetime.now(timezone.utc)
+
+    for row_id, source_id, row_reason, raw_payload in rows:
+        source = sources_by_id.get(source_id) if source_id else None
+        if source is None:
+            still_failed += 1
+            continue
+
+        try:
+            if row_reason == "invalid_feed_xml":
+                parsed = feedparser.parse(raw_payload)
+                entries = parsed.get("entries") or []
+                if not entries:
+                    raise RejectItemError("invalid_feed_xml", "Feed XML still has no entries")
+                feed = source.feeds[0]
+                for entry in entries:
+                    item = entry_to_feed_item(
+                        entry,
+                        source=source,
+                        feed=feed,
+                        discovered_at=now_ts,
+                        prev_poll_at=None,
+                    )
+                    upsert_feed_item(conn, item, model, model_id=model_id)
+            else:
+                data = json.loads(raw_payload)
+                entry = data["entry"] if isinstance(data, dict) and "entry" in data else data
+                feed_url = data.get("feed_url") if isinstance(data, dict) else None
+                feed = next((f for f in source.feeds if str(f.url) == feed_url), source.feeds[0])
+                item = entry_to_feed_item(
+                    entry,
+                    source=source,
+                    feed=feed,
+                    discovered_at=now_ts,
+                    prev_poll_at=None,
+                )
+                upsert_feed_item(conn, item, model, model_id=model_id)
+
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM rejected_items WHERE id = %s", (row_id,))
+            replayed += 1
+        except Exception as exc:
+            still_failed += 1
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE rejected_items SET last_seen_at = now(), error = %s WHERE id = %s",
+                        (str(exc), row_id),
+                    )
+
+    return ReplayResult(attempted=attempted, replayed=replayed, still_failed=still_failed)
