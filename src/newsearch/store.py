@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import base64
+import gzip
+import hashlib
+import json
+import os
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -11,11 +18,81 @@ from pgvector.psycopg import register_vector
 from newsearch.embeddings import DEFAULT_MODEL_NAME, embed_passage
 from newsearch.schema import FeedItemRecord
 
+ENVELOPE_VERSION = 1
+MAX_REJECTED_PAYLOAD_BYTES = 65536
+
 
 @dataclass(frozen=True)
 class UpsertOutcome:
     article_id: UUID
     status: Literal["inserted", "updated", "unchanged"]
+
+
+class RawArchive:
+    """Content-addressed gzipped JSON envelope archive (D14, D15)."""
+
+    def __init__(self, base_dir: Path | str):
+        self.base_dir = Path(base_dir)
+
+    @staticmethod
+    def payload_sha256(payload: bytes) -> str:
+        return hashlib.sha256(payload).hexdigest()
+
+    @staticmethod
+    def make_key(stage: str, source_id: str, observed_at: datetime, sha256: str) -> str:
+        obs = (
+            observed_at.astimezone(timezone.utc)
+            if observed_at.tzinfo is not None
+            else observed_at.replace(tzinfo=timezone.utc)
+        )
+        return f"raw/{stage}/{source_id}/{obs:%Y-%m-%d}/{sha256}.json.gz"
+
+    def put(
+        self,
+        *,
+        stage: str,
+        source_id: str,
+        url: str,
+        observed_at: datetime,
+        content_type: str,
+        payload: bytes,
+    ) -> str:
+        digest = self.payload_sha256(payload)
+        key = self.make_key(stage, source_id, observed_at, digest)
+        target = self.base_dir / key
+        if target.exists():
+            return key
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        envelope = {
+            "envelope_version": ENVELOPE_VERSION,
+            "source_id": source_id,
+            "stage": stage,
+            "url": url,
+            "observed_at": observed_at.isoformat(),
+            "content_type": content_type,
+            "payload": base64.b64encode(payload).decode("ascii"),
+        }
+        tmp_fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+        try:
+            with os.fdopen(tmp_fd, "wb") as raw_fh:
+                with gzip.GzipFile(fileobj=raw_fh, mode="wb", mtime=0) as gz:
+                    gz.write(
+                        json.dumps(envelope, separators=(",", ":"), sort_keys=True).encode("utf-8")
+                    )
+            os.replace(tmp_name, target)
+        except BaseException:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        return key
+
+    def get(self, key: str) -> dict[str, Any]:
+        target = self.base_dir / key
+        with gzip.open(target, "rb") as gz:
+            envelope = json.loads(gz.read().decode("utf-8"))
+        envelope["payload"] = base64.b64decode(envelope["payload"])
+        return envelope
 
 
 _ALIAS_LOOKUP_SQL = """
@@ -87,9 +164,13 @@ ON CONFLICT (article_id) DO UPDATE SET
         WHEN articles.published_at_source = 'jsonld' THEN articles.published_at_source
         ELSE EXCLUDED.published_at_source
     END,
-    tsv = setweight(to_tsvector(articles.ts_config, EXCLUDED.title), 'A')
-        || setweight(to_tsvector(articles.ts_config, COALESCE(EXCLUDED.summary, '')), 'B')
-        || setweight(to_tsvector(articles.ts_config, COALESCE(articles.body, '')), 'C'),
+    language = EXCLUDED.language,
+    language_source = EXCLUDED.language_source,
+    language_conflict = EXCLUDED.language_conflict,
+    ts_config = EXCLUDED.ts_config::regconfig,
+    tsv = setweight(to_tsvector(EXCLUDED.ts_config::regconfig, EXCLUDED.title), 'A')
+        || setweight(to_tsvector(EXCLUDED.ts_config::regconfig, COALESCE(EXCLUDED.summary, '')), 'B')
+        || setweight(to_tsvector(EXCLUDED.ts_config::regconfig, COALESCE(articles.body, '')), 'C'),
     indexed_at = EXCLUDED.indexed_at,
     updated_at = now()
 WHERE EXCLUDED.feed_hash IS DISTINCT FROM articles.feed_hash
@@ -113,6 +194,67 @@ INSERT INTO article_urls (normalized_url, article_id)
 VALUES (%(normalized_url)s, %(article_id)s)
 ON CONFLICT (normalized_url) DO NOTHING
 """
+
+_UPSERT_REJECTED_SQL = """
+INSERT INTO rejected_items (
+    stage,
+    source_id,
+    reason_code,
+    error,
+    raw_payload,
+    payload_hash
+)
+VALUES (
+    %(stage)s,
+    %(source_id)s,
+    %(reason_code)s,
+    %(error)s,
+    %(raw_payload)s,
+    %(payload_hash)s
+)
+ON CONFLICT (stage, payload_hash) DO UPDATE SET
+    reason_code = EXCLUDED.reason_code,
+    error = EXCLUDED.error,
+    last_seen_at = now(),
+    occurrences = rejected_items.occurrences + 1
+RETURNING id
+"""
+
+
+def _bound_payload(raw_payload: str, max_bytes: int = MAX_REJECTED_PAYLOAD_BYTES) -> str:
+    encoded = raw_payload.encode("utf-8", errors="replace")
+    if len(encoded) <= max_bytes:
+        return raw_payload
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def record_rejected_item(
+    conn: psycopg.Connection,
+    *,
+    stage: str,
+    source_id: str | None,
+    reason_code: str,
+    error: str,
+    raw_payload: str,
+) -> int:
+    """Quarantine an unprocessable item in rejected_items, deduplicated by (stage, payload_hash)."""
+    bounded = _bound_payload(raw_payload)
+    payload_hash = hashlib.sha256(bounded.encode("utf-8")).hexdigest()
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                _UPSERT_REJECTED_SQL,
+                {
+                    "stage": stage,
+                    "source_id": source_id,
+                    "reason_code": reason_code,
+                    "error": error,
+                    "raw_payload": bounded,
+                    "payload_hash": payload_hash,
+                },
+            )
+            row = cur.fetchone()
+    return int(row[0])
 
 
 def upsert_feed_item(

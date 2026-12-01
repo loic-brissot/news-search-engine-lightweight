@@ -10,9 +10,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def test_real_sources_yaml_is_valid_and_multilingual():
     cfg = load_sources_config(REPO_ROOT / "config" / "sources.yaml")
-    assert len(cfg.sources) >= 3
-    languages = {feed.language for src in cfg.sources for feed in src.feeds}
+    enabled_feeds = [feed for src in cfg.sources if src.enabled for feed in src.feeds]
+    assert 20 <= len(enabled_feeds) <= 40
+    languages = {feed.language for feed in enabled_feeds}
     assert {"en", "fr", "de"}.issubset(languages)
+    for lang in ("en", "fr", "de"):
+        assert sum(1 for feed in enabled_feeds if feed.language == lang) >= 5
 
 
 def test_missing_config_raises_clear_error(tmp_path: Path):

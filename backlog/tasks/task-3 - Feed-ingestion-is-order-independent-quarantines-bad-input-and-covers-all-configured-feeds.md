@@ -3,7 +3,7 @@ id: TASK-3
 title: >-
   Feed ingestion is order-independent, quarantines bad input and covers all
   configured feeds
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -26,11 +26,11 @@ Checkpoint 2. Write-path correctness is the top risk for an agent caller (D2): d
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An order-independence test applies a fixed record set in many random orders and always reaches the same final table, equal to applying it sorted by version
-- [ ] #2 Items without updated or published dates are inserted once and never overwritten by the feed stage
-- [ ] #3 Language follows the D10 rules and records language_source and language_conflict
-- [ ] #4 Unprocessable items land in rejected_items, deduplicated by stage and payload hash, and can be replayed
-- [ ] #5 Every poll writes a feed_polls row with counts by outcome
-- [ ] #6 Raw feed responses are stored content-addressed in the raw archive
-- [ ] #7 20 to 40 feeds across EN, FR and DE are polled on a schedule
+- [x] #1 An order-independence test applies a fixed record set in many random orders and always reaches the same final table, equal to applying it sorted by version
+- [x] #2 Items without updated or published dates are inserted once and never overwritten by the feed stage
+- [x] #3 Language follows the D10 rules and records language_source and language_conflict
+- [x] #4 Unprocessable items land in rejected_items, deduplicated by stage and payload hash, and can be replayed
+- [x] #5 Every poll writes a feed_polls row with counts by outcome
+- [x] #6 Raw feed responses are stored content-addressed in the raw archive
+- [x] #7 20 to 40 feeds across EN, FR and DE are polled on a schedule
 <!-- AC:END -->

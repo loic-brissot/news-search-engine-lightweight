@@ -1,4 +1,5 @@
 sources:
+  # --- English (EN) ---
   - id: bbc
     name: BBC News
     homepage: https://www.bbc.com
@@ -8,6 +9,14 @@ sources:
         language: en
         section: world
         poll_interval: 600
+      - url: https://feeds.bbci.co.uk/news/business/rss.xml
+        language: en
+        section: business
+        poll_interval: 600
+      - url: https://feeds.bbci.co.uk/news/technology/rss.xml
+        language: en
+        section: technology
+        poll_interval: 900
     article_hosts:
       - www.bbc.com
       - www.bbc.co.uk
@@ -20,6 +29,79 @@ sources:
     min_delay_seconds: 5
     enabled: true
 
+  - id: guardian
+    name: The Guardian
+    homepage: https://www.theguardian.com
+    country: GB
+    feeds:
+      - url: https://www.theguardian.com/world/rss
+        language: en
+        section: world
+        poll_interval: 600
+      - url: https://www.theguardian.com/uk/business/rss
+        language: en
+        section: business
+        poll_interval: 600
+      - url: https://www.theguardian.com/uk/technology/rss
+        language: en
+        section: technology
+        poll_interval: 900
+    article_hosts:
+      - www.theguardian.com
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: npr
+    name: NPR News
+    homepage: https://www.npr.org
+    country: US
+    feeds:
+      - url: https://feeds.npr.org/1001/rss.xml
+        language: en
+        section: news
+        poll_interval: 600
+      - url: https://feeds.npr.org/1004/rss.xml
+        language: en
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.npr.org
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: cbc
+    name: CBC News
+    homepage: https://www.cbc.ca
+    country: CA
+    feeds:
+      - url: https://www.cbc.ca/webfeed/rss/rss-world
+        language: en
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.cbc.ca
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.8
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  # --- Multilingual (FR + EN, DE + EN) ---
   - id: france24
     name: France 24
     homepage: https://www.france24.com
@@ -27,6 +109,10 @@ sources:
     feeds:
       - url: https://www.france24.com/fr/rss
         language: fr
+        section: world
+        poll_interval: 600
+      - url: https://www.france24.com/en/rss
+        language: en
         section: world
         poll_interval: 600
     article_hosts:
@@ -49,8 +135,238 @@ sources:
         language: de
         section: all
         poll_interval: 600
+      - url: https://rss.dw.com/rdf/rss-en-all
+        language: en
+        section: all
+        poll_interval: 600
     article_hosts:
       - www.dw.com
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  # --- French (FR) ---
+  - id: lemonde
+    name: Le Monde
+    homepage: https://www.lemonde.fr
+    country: FR
+    feeds:
+      - url: https://www.lemonde.fr/rss/une.xml
+        language: fr
+        section: top
+        poll_interval: 600
+      - url: https://www.lemonde.fr/international/rss_full.xml
+        language: fr
+        section: world
+        poll_interval: 600
+      - url: https://www.lemonde.fr/economie/rss_full.xml
+        language: fr
+        section: economy
+        poll_interval: 900
+    article_hosts:
+      - www.lemonde.fr
+    fetch_body: false
+    paywalled: true
+    trust_weight: 0.9
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: lefigaro
+    name: Le Figaro
+    homepage: https://www.lefigaro.fr
+    country: FR
+    feeds:
+      - url: https://www.lefigaro.fr/rss/figaro_actualites.xml
+        language: fr
+        section: top
+        poll_interval: 600
+      - url: https://www.lefigaro.fr/rss/figaro_international.xml
+        language: fr
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.lefigaro.fr
+    fetch_body: false
+    paywalled: true
+    trust_weight: 0.8
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: franceinfo
+    name: Franceinfo
+    homepage: https://www.francetvinfo.fr
+    country: FR
+    feeds:
+      - url: https://www.francetvinfo.fr/titres.rss
+        language: fr
+        section: top
+        poll_interval: 600
+      - url: https://www.francetvinfo.fr/monde.rss
+        language: fr
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.francetvinfo.fr
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: rfi
+    name: RFI
+    homepage: https://www.rfi.fr
+    country: FR
+    feeds:
+      - url: https://www.rfi.fr/fr/rss
+        language: fr
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.rfi.fr
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.8
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  # --- German (DE) ---
+  - id: tagesschau
+    name: Tagesschau
+    homepage: https://www.tagesschau.de
+    country: DE
+    feeds:
+      - url: https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml
+        language: de
+        section: all
+        poll_interval: 600
+    article_hosts:
+      - www.tagesschau.de
+    fetch_body: true
+    paywalled: false
+    trust_weight: 0.9
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: spiegel
+    name: Der Spiegel
+    homepage: https://www.spiegel.de
+    country: DE
+    feeds:
+      - url: https://www.spiegel.de/schlagzeilen/index.rss
+        language: de
+        section: top
+        poll_interval: 600
+      - url: https://www.spiegel.de/ausland/index.rss
+        language: de
+        section: world
+        poll_interval: 600
+    article_hosts:
+      - www.spiegel.de
+    fetch_body: false
+    paywalled: true
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: zeit
+    name: Die Zeit
+    homepage: https://www.zeit.de
+    country: DE
+    feeds:
+      - url: https://newsfeed.zeit.de/index
+        language: de
+        section: top
+        poll_interval: 600
+    article_hosts:
+      - www.zeit.de
+    fetch_body: false
+    paywalled: true
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: faz
+    name: Frankfurter Allgemeine Zeitung
+    homepage: https://www.faz.net
+    country: DE
+    feeds:
+      - url: https://www.faz.net/rss/aktuell/
+        language: de
+        section: top
+        poll_interval: 600
+      - url: https://www.faz.net/rss/aktuell/politik/
+        language: de
+        section: politics
+        poll_interval: 900
+    article_hosts:
+      - www.faz.net
+    fetch_body: false
+    paywalled: true
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: sueddeutsche
+    name: Süddeutsche Zeitung
+    homepage: https://www.sueddeutsche.de
+    country: DE
+    feeds:
+      - url: https://rss.sueddeutsche.de/rss/Topthemen
+        language: de
+        section: top
+        poll_interval: 600
+    article_hosts:
+      - www.sueddeutsche.de
+    fetch_body: false
+    paywalled: true
+    trust_weight: 0.85
+    url_rules:
+      strip_params: []
+      keep_params: []
+    min_delay_seconds: 5
+    enabled: true
+
+  - id: srf
+    name: SRF News
+    homepage: https://www.srf.ch
+    country: CH
+    feeds:
+      - url: https://www.srf.ch/news/bnf/rss/1646
+        language: de
+        section: top
+        poll_interval: 600
+    article_hosts:
+      - www.srf.ch
     fetch_body: true
     paywalled: false
     trust_weight: 0.85
