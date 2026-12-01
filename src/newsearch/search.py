@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from pgvector.psycopg import register_vector
@@ -19,6 +19,7 @@ def _build_filter_clauses(
     sources: list[str] | None,
     date_from: datetime | None,
     date_to: datetime | None,
+    as_of: datetime | None = None,
 ) -> tuple[str, dict[str, Any]]:
     clauses: list[str] = ["a.duplicate_of IS NULL"]
     params: dict[str, Any] = {}
@@ -35,8 +36,14 @@ def _build_filter_clauses(
     if date_to is not None:
         clauses.append("a.published_at <= %(date_to)s")
         params["date_to"] = date_to
+    if as_of is not None:
+        clauses.append("a.indexed_at <= %(as_of)s")
+        params["as_of"] = as_of
 
     return " AND ".join(clauses), params
+
+
+SearchMode = Literal["hybrid", "lexical", "semantic"]
 
 
 def search_articles(
@@ -50,19 +57,25 @@ def search_articles(
     date_to: datetime | None = None,
     limit: int = 10,
     offset: int = 0,
+    mode: SearchMode = "hybrid",
+    as_of: datetime | None = None,
 ) -> SearchResponse:
-    """Run hybrid lexical + semantic search fused with RRF (D17, D19, D22)."""
+    """Run lexical, semantic, or hybrid RRF search, optionally frozen at as_of (D17, D19, D22, D23)."""
+    if mode not in ("hybrid", "lexical", "semantic"):
+        raise ValueError(f"Unsupported search mode: {mode!r}")
+
     start = time.perf_counter()
     register_vector(conn)
 
     q_clean = q.strip()
-    q_vec = embed_query(model, q_clean)
+    q_vec = embed_query(model, q_clean) if mode in ("hybrid", "semantic") else None
 
     where_sql, filter_params = _build_filter_clauses(
         lang=lang,
         sources=sources,
         date_from=date_from,
         date_to=date_to,
+        as_of=as_of,
     )
 
     if lang:
@@ -76,11 +89,8 @@ def search_articles(
             " || websearch_to_tsquery('simple'::regconfig, %(q)s))"
         )
 
-    sql = f"""
-    WITH lex_q AS (
-        SELECT {lex_query_expr} AS query
-    ),
-    lexical_raw AS (
+    if mode in ("hybrid", "lexical"):
+        lexical_raw_sql = f"""
         SELECT
             a.article_id,
             ts_rank(a.tsv, lq.query) AS lex_score,
@@ -91,14 +101,18 @@ def search_articles(
           AND a.tsv @@ lq.query
         ORDER BY lex_score DESC, a.published_at DESC
         LIMIT 100
-    ),
-    lexical AS (
+        """
+    else:
+        lexical_raw_sql = """
         SELECT
-            article_id,
-            ROW_NUMBER() OVER (ORDER BY lex_score DESC, published_at DESC) AS lex_rank
-        FROM lexical_raw
-    ),
-    semantic_raw AS (
+            NULL::uuid AS article_id,
+            NULL::double precision AS lex_score,
+            NULL::timestamptz AS published_at
+        WHERE false
+        """
+
+    if mode in ("hybrid", "semantic"):
+        semantic_raw_sql = f"""
         SELECT
             a.article_id,
             (e.embedding <=> %(q_vec)s::vector) AS cosine_dist
@@ -107,6 +121,32 @@ def search_articles(
         WHERE {where_sql}
         ORDER BY cosine_dist ASC
         LIMIT 100
+        """
+    else:
+        semantic_raw_sql = """
+        SELECT
+            NULL::uuid AS article_id,
+            NULL::double precision AS cosine_dist
+        WHERE false
+        """
+
+    as_of_clause = "WHERE indexed_at <= %(as_of)s" if as_of is not None else ""
+
+    sql = f"""
+    WITH lex_q AS (
+        SELECT {lex_query_expr} AS query
+    ),
+    lexical_raw AS (
+        {lexical_raw_sql}
+    ),
+    lexical AS (
+        SELECT
+            article_id,
+            ROW_NUMBER() OVER (ORDER BY lex_score DESC, published_at DESC) AS lex_rank
+        FROM lexical_raw
+    ),
+    semantic_raw AS (
+        {semantic_raw_sql}
     ),
     semantic AS (
         SELECT
@@ -118,7 +158,7 @@ def search_articles(
         SELECT
             (SELECT count(*) FROM lexical)::int AS candidates_lexical,
             (SELECT count(*) FROM semantic)::int AS candidates_semantic,
-            (SELECT max(indexed_at) FROM articles) AS index_as_of
+            (SELECT max(indexed_at) FROM articles {as_of_clause}) AS index_as_of
     ),
     fused AS (
         SELECT
@@ -164,10 +204,11 @@ def search_articles(
     query_params: dict[str, Any] = {
         **filter_params,
         "q": q_clean,
-        "q_vec": q_vec,
         "limit": limit,
         "offset": offset,
     }
+    if q_vec is not None:
+        query_params["q_vec"] = q_vec
 
     with conn.transaction():
         with conn.cursor() as cur:

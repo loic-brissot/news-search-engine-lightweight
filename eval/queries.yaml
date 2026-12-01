@@ -1,0 +1,92 @@
+queries:
+  - id: q01_entity_ecb
+    q: "European Central Bank interest rates"
+    category: entity
+    language: en
+    freshness: normal
+    notes: Named entity query on monetary policy
+
+  - id: q02_entity_airbus
+    q: "Airbus aircraft delivery"
+    category: entity
+    language: en
+    freshness: normal
+    notes: Named entity query on aerospace industry
+
+  - id: q03_topic_ai_regulation
+    q: "artificial intelligence regulation"
+    category: topic
+    language: en
+    freshness: normal
+    notes: Broad policy topic in English
+
+  - id: q04_topic_energy_grid
+    q: "renewable energy transition grid"
+    category: topic
+    language: en
+    freshness: normal
+    notes: Broad energy topic in English
+
+  - id: q05_recent_ceasefire
+    q: "ceasefire negotiations latest"
+    category: recent_event
+    language: en
+    freshness: high
+    notes: Breaking/recent event with high freshness
+
+  - id: q06_recent_rate_decision
+    q: "central bank rate decision"
+    category: recent_event
+    language: en
+    freshness: high
+    notes: Recent economic event with high freshness
+
+  - id: q07_fr_elections
+    q: "élections gouvernement France"
+    category: fr
+    language: fr
+    freshness: normal
+    notes: French political query
+
+  - id: q08_fr_ai
+    q: "intelligence artificielle régulation Europe"
+    category: fr
+    language: fr
+    freshness: normal
+    notes: French tech policy query
+
+  - id: q09_de_economy
+    q: "Bundesregierung Haushalt Wirtschaft"
+    category: de
+    language: de
+    freshness: normal
+    notes: German economic policy query
+
+  - id: q10_de_energy
+    q: "Energiewende Stromnetz Ausbau"
+    category: de
+    language: de
+    freshness: normal
+    notes: German energy transition compound-word query
+
+  - id: q11_cross_lang_en_to_de
+    q: "German election coalition talks"
+    category: cross_language
+    language: en
+    freshness: normal
+    filters:
+      lang: de
+    notes: Cross-language English query filtered to German articles
+
+  - id: q12_filtered_fr_source_dates
+    q: "climat énergie"
+    category: filtered
+    language: fr
+    freshness: normal
+    filters:
+      lang: fr
+      sources:
+        - france24
+      from: "2026-11-01T00:00:00Z"
+      to: "2026-12-31T23:59:59Z"
+    notes: Filtered query testing lang, sources, from, and to parameters
