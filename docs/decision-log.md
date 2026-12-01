@@ -131,8 +131,8 @@ Engineering reading of the rules, not legal advice. It leans conservative on pur
   - **Returned:** canonical link, publisher, published date, language, title, and the publisher's feed summary with HTML removed and cut to about 300 characters at a word boundary. Each result also carries `matched_in` (`title`, `summary`, `body`), so an agent knows when to fetch the page itself.
   - **Stored but never returned:** body text, used only for the lexical index.
   - **Never returned:** full text, or snippets taken from the body.
-  - **Retention:** body text 30 days (configurable), then a purge job sets it to NULL and removes it from the lexical index. Metadata 24 months (configurable), matching the neighbouring right's duration.
-  - **Delisting:** delete by URL or by source, propagated to the index.
+  - **Retention:** body text 30 days (configurable), then a purge job sets it to NULL and removes it from the lexical index. Metadata 24 months (configurable), matching the neighbouring right's duration. *(Implementation note: the automatic purge job and `delist` CLI were deferred in the 4-hour time box per D25 cut order #3; body text is still never returned by the API.)*
+  - **Delisting:** delete by URL or by source, propagated to the index *(deferred per D25 cut order #3)*.
 - **Reason:** Title, link and publisher facts are what every aggregator shows. The feed summary is the publisher's own text, written for syndication, and truncating it handles feeds that put long ledes or full text in it. Body snippets are exactly what French publishers charge Google for. For an agent caller the link is the real payload: the agent fetches the article itself under its own access rights.
 - **Consequence for Q21 and Q15:** embedding only the title and summary means embeddings never depend on body text, so they can be rebuilt after a model change even once the body is purged.
 - **Rejected alternatives:**
@@ -149,7 +149,7 @@ Engineering reading of the rules, not legal advice. It leans conservative on pur
 - **Decision, rules:**
   1. Identify ourselves: User-Agent `LinkupNewsBot/0.1 (+contact URL)`.
   2. robots.txt for each article host, cached for 24 hours (RFC 9309). Obey `Disallow` for our User-Agent and for `*`, and obey `Crawl-delay`. If robots.txt returns 4xx, everything is allowed. If it returns 5xx or cannot be reached, nothing is allowed until the next check.
-  3. TDM opt-out (`tdm-reservation` header, `/.well-known/tdmrep.json`): no body fetch, the feed metadata is kept.
+  3. TDM opt-out (`tdm-reservation` header, `/.well-known/tdmrep.json`): no body fetch, the feed metadata is kept. *(Implementation note: `tdm-reservation` HTTP header and `<meta name="tdm-reservation">` are enforced; `/.well-known/tdmrep.json` was left out per D25 cut order #6.)*
   4. `fetch_body: false` in the source config: no page fetch at all.
   5. At most one request at a time per host, at least 5 seconds apart by default. `Crawl-delay` or `min_delay_seconds` can only make it longer. About 8 concurrent requests globally.
   6. Feeds: conditional GET (`ETag`, `If-Modified-Since`), polled every 10 minutes by default, overridable per feed.
@@ -574,12 +574,12 @@ Engineering reading of the rules, not legal advice. It leans conservative on pur
   | M7 CC-NEWS | Only if checkpoint 3 is reached by 14:40 and the spike passes its go/no-go | Adapter feeding the shared upsert path | Cut first |
 
 - **Cut order if behind schedule:**
-  1. CC-NEWS adapter (the yield spike numbers still go in the README).
-  2. Query operators (D22).
-  3. Automatic purge job (SQL and documentation stay).
-  4. Evaluation run without body text (coverage numbers stay).
-  5. Per-source freshness breakdown and poll bounds (fall back to the middle version of D24).
-  6. `/.well-known/tdmrep.json` check (the header check stays).
+  1. CC-NEWS adapter (the yield spike numbers still go in the README). **[Cut — NO-GO in D5]**
+  2. Query operators (D22). **[Built]**
+  3. Automatic purge job (SQL and documentation stay). **[Cut — deferred, along with `delist` CLI]**
+  4. Evaluation run without body text (coverage numbers stay). **[Built]**
+  5. Per-source freshness breakdown and poll bounds (fall back to the middle version of D24). **[Built]**
+  6. `/.well-known/tdmrep.json` check (the header check stays). **[Cut — header & meta tag checks built]**
 - **Never cut:** idempotency and order-independence tests, stage timestamps, staged indexing, hybrid search, label-free evaluation metrics.
 - **Labelling:** about 12 queries with a top-5 pool, labelled by the author after the freshness work in M5 (amends D23).
 - **Reason:** a working end-to-end system exists from the first hour, built on the real ID and upsert logic (D2), so every later stage adds depth to something that runs, and running out of time cuts a stage instead of breaking the system.
