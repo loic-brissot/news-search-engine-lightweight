@@ -1,7 +1,7 @@
 ---
 id: TASK-8
 title: Freshness and body coverage are measured and served
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -24,9 +24,9 @@ Freshness is the second risk for an agent caller (D2). The delay we control must
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 /stats returns p50, p95 and max per delay segment in 15-minute buckets over 24 hours, globally and per source
-- [ ] #2 Publication-to-discovery is split with poll bounds into uncontrolled (at least prev_poll_at minus published_at) and controlled (at most discovered_at minus prev_poll_at)
-- [ ] #3 Staleness per source is reported
-- [ ] #4 CC-NEWS rows and rows with published_at_source = discovered are excluded from publication-based metrics; negative delays are clamped and counted
-- [ ] #5 Body coverage is reported by source, language and body_status reason
+- [x] #1 /stats returns p50, p95 and max per delay segment in 15-minute buckets over 24 hours, globally and per source
+- [x] #2 Publication-to-discovery is split with poll bounds into uncontrolled (at least prev_poll_at minus published_at) and controlled (at most discovered_at minus prev_poll_at)
+- [x] #3 Staleness per source is reported
+- [x] #4 CC-NEWS rows and rows with published_at_source = discovered are excluded from publication-based metrics; negative delays are clamped and counted
+- [x] #5 Body coverage is reported by source, language and body_status reason
 <!-- AC:END -->

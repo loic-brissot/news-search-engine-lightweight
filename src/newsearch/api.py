@@ -9,9 +9,10 @@ from newsearch.config import load_sources_config, sync_sources
 from newsearch.db import get_connection
 from newsearch.embeddings import load_embedding_model, verify_embedding_model
 from newsearch.migrations import run_migrations
-from newsearch.schema import SearchResponse
+from newsearch.schema import SearchResponse, StatsResponse
 from newsearch.search import search_articles
 from newsearch.settings import Settings, get_settings
+from newsearch.stats import compute_stats
 
 logging.basicConfig(
     level=logging.INFO,
@@ -63,6 +64,13 @@ def health() -> dict:
         "model": settings.embedding_model,
         "enabled_sources": enabled_sources,
     }
+
+
+@app.get("/stats", response_model=StatsResponse)
+def stats() -> StatsResponse:
+    settings: Settings = app.state.settings
+    with get_connection(settings.database_url) as conn:
+        return compute_stats(conn)
 
 
 @app.get("/search", response_model=SearchResponse)
