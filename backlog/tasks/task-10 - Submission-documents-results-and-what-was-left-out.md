@@ -1,7 +1,7 @@
 ---
 id: TASK-10
 title: Submission documents results and what was left out
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -25,8 +25,8 @@ Reviewers judge the choices as much as the code, and the brief asks explicitly f
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 README explains how to run the stack, the API, and the evaluation
-- [ ] #2 README reports coverage, freshness and evaluation numbers with their caveats
-- [ ] #3 README lists what was left out and why, including the CC-NEWS outcome
-- [ ] #4 Decision log and architecture match what was actually built
+- [x] #1 README explains how to run the stack, the API, and the evaluation
+- [x] #2 README reports coverage, freshness and evaluation numbers with their caveats
+- [x] #3 README lists what was left out and why, including the CC-NEWS outcome
+- [x] #4 Decision log and architecture match what was actually built
 <!-- AC:END -->

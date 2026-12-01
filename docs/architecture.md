@@ -20,7 +20,6 @@ flowchart LR
         FETCH[Page fetcher<br/>robots.txt, TDM, per-host spacing]
         EXTR[Extractor<br/>trafilatura, JSON-LD, canonical]
         EMB1[Embedder<br/>multilingual-e5-small]
-        CC[CC-NEWS adapter<br/>optional, M7]
     end
 
     subgraph pg["postgres container (pgvector)"]
@@ -51,7 +50,6 @@ flowchart LR
     FETCH --> EXTR
     EXTR -->|stage 2 upsert| ART
     NORM -. bad data .-> OPS
-    CC -. same contract and upsert .-> NORM
     AGENT --> SEARCH
     SEARCH --> EMB2
     SEARCH --> ART
@@ -179,24 +177,31 @@ Only the title, link, metadata and the feed summary cut to 300 characters are re
 
 Python 3.12 managed with `uv`, FastAPI, `httpx`, `feedparser`, `trafilatura`, `lingua`, `sentence-transformers` (CPU), `psycopg` 3, Pydantic v2, `pytest`. Postgres 16 with pgvector 0.8 or later. Docker Compose for local runs.
 
-## Repository layout (planned)
+## Repository layout
 
 ```
 config/sources.yaml        publisher definitions (D4)
-migrations/NNN_*.sql       database schema (D14)
+migrations/001_init.sql    database schema (D14)
 src/newsearch/
   config.py                Pydantic models for sources.yaml, sync to DB
-  schema.py                record contracts: FeedItemRecord, PageRecord, SearchResult
+  settings.py              environment settings
+  db.py                    Postgres connection helper
+  migrations.py            plain SQL migration runner
+  schema.py                record contracts: FeedItemRecord, PageRecord, SearchResult, StatsResponse
   urls.py                  URL normalization and uuid5 keys
-  lang.py                  language rules
+  lang.py                  lingua language detection and regconfig mapping
+  embeddings.py            offline sentence-transformers wrapper (multilingual-e5-small)
   ingest/poller.py         feed polling, stage 1
   ingest/fetcher.py        fetch queue, politeness, stage 2
-  ingest/ccnews.py         optional backfill adapter
-  store.py                 versioned upserts, aliases, raw archive
-  search.py                hybrid query, re-ranking, collapsing
-  api.py                   FastAPI app
+  store.py                 versioned upserts, aliases, rejected_items, raw archive
+  search.py                hybrid query, operators, re-ranking, collapsing
+  api.py                   FastAPI app (/search, /articles, /sources, /stats, /health)
   stats.py                 freshness and coverage views
-eval/                      queries, labels, harness
-tests/                     URL table, idempotency, order independence, filters
+  worker.py                scheduler loop for feed polling and page fetching
+  cli.py                   admin CLI (reprocess-rejected)
+  ccnews_yield.py          CC-NEWS yield spike script (D5)
+  eval/                    queries, metrics, labelling CLI, evaluation harness
+eval/queries.yaml          12 evaluation queries across EN, FR, DE
+tests/                     URL table, idempotency, order independence, filters, page stage, stats, eval
 docs/                      decision log, this file
 ```

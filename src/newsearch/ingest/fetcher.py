@@ -408,10 +408,10 @@ def check_robots_txt(
                 UPDATE hosts
                 SET robots_txt = %s,
                     robots_fetched_at = %s,
-                    crawl_delay = %s,
+                    crawl_delay = %s::integer,
                     next_allowed_at = CASE
-                        WHEN %s IS NOT NULL AND %s > %s
-                        THEN GREATEST(next_allowed_at, %s + make_interval(secs => %s))
+                        WHEN %s::integer IS NOT NULL AND %s::integer > %s::integer
+                        THEN GREATEST(next_allowed_at, %s::timestamptz + make_interval(secs => %s::integer))
                         ELSE next_allowed_at
                     END,
                     updated_at = %s
