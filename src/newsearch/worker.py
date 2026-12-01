@@ -10,6 +10,7 @@ import httpx
 from newsearch.config import ConfigError, SourcesFileConfig, load_sources_config, sync_sources
 from newsearch.db import get_connection
 from newsearch.embeddings import load_embedding_model, verify_embedding_model
+from newsearch.ingest.fetcher import fetch_due_pages
 from newsearch.ingest.poller import PollResult, poll_feed
 from newsearch.migrations import run_migrations
 from newsearch.settings import get_settings
@@ -174,7 +175,18 @@ def main() -> int:
             )
         except Exception:
             logger.exception("Unhandled error in worker poll cycle")
-        wait_for = max(1.0, scheduler.seconds_until_next())
+        try:
+            outcomes = fetch_due_pages(
+                settings.database_url,
+                sources_cfg,
+                max_jobs=10,
+                raw_archive=raw_archive,
+            )
+            if outcomes:
+                logger.info("Processed %d page fetch job(s)", len(outcomes))
+        except Exception:
+            logger.exception("Unhandled error in worker page-fetch cycle")
+        wait_for = max(1.0, min(5.0, scheduler.seconds_until_next()))
         stop_event.wait(timeout=wait_for)
 
     logger.info("Worker stopped cleanly")
