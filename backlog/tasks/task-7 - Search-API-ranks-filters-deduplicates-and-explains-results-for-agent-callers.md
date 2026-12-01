@@ -1,7 +1,7 @@
 ---
 id: TASK-7
 title: Search API ranks, filters, deduplicates and explains results for agent callers
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -24,12 +24,12 @@ An agent caller needs filters that never empty truncated candidate lists, recenc
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 lang, sources, from and to filters apply inside both retrievers before the candidate limit; a test with a rare filter returns every matching article
-- [ ] #2 freshness off, normal and high apply the D18 recency factors; trust_factor stays within 0.9 to 1.0
-- [ ] #3 Near-duplicates (cosine >= 0.92 or identical normalized title) collapse into also_reported_by, and no publisher has more than 3 results per page unless the page cannot be filled otherwise
-- [ ] #4 explain=true returns lexical_rank, semantic_rank, rrf_score, age_hours, recency_factor, trust_factor, final_score, collapsed_count and demoted_by_source_cap
-- [ ] #5 site:, lang:, after: and before: operators are stripped from q and echoed in the applied parameters; explicit parameters win on conflict
-- [ ] #6 Responses include applied parameters, index_as_of, candidate counts, published_at_source, matched_in and a summary of at most 300 characters
-- [ ] #7 /articles/{id} follows duplicate_of; /sources, /stats and /health respond
-- [ ] #8 Queries are logged without caller identifiers
+- [x] #1 lang, sources, from and to filters apply inside both retrievers before the candidate limit; a test with a rare filter returns every matching article
+- [x] #2 freshness off, normal and high apply the D18 recency factors; trust_factor stays within 0.9 to 1.0
+- [x] #3 Near-duplicates (cosine >= 0.92 or identical normalized title) collapse into also_reported_by, and no publisher has more than 3 results per page unless the page cannot be filled otherwise
+- [x] #4 explain=true returns lexical_rank, semantic_rank, rrf_score, age_hours, recency_factor, trust_factor, final_score, collapsed_count and demoted_by_source_cap
+- [x] #5 site:, lang:, after: and before: operators are stripped from q and echoed in the applied parameters; explicit parameters win on conflict
+- [x] #6 Responses include applied parameters, index_as_of, candidate counts, published_at_source, matched_in and a summary of at most 300 characters
+- [x] #7 /articles/{id} follows duplicate_of; /sources, /stats and /health respond
+- [x] #8 Queries are logged without caller identifiers
 <!-- AC:END -->
