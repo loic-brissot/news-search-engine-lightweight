@@ -46,6 +46,21 @@ class FeedItemRecord(BaseModel):
     normalizer_version: int = 1
 
 
+class PageRecord(BaseModel):
+    """Stage-2 normalized page extraction contract (D9, D14)."""
+
+    article_id: UUID
+    source_id: str = Field(min_length=1)
+    final_url: str = Field(min_length=1)
+    canonical_url: Optional[str] = None
+    body: str = Field(min_length=1)
+    page_published_at: Optional[datetime] = None
+    page_lang: Optional[str] = None
+    page_version: datetime
+    page_hash: str = Field(min_length=1)
+    fetched_at: datetime
+
+
 class SearchResultSource(BaseModel):
     id: str
     name: str

@@ -16,7 +16,9 @@ import psycopg
 from pgvector.psycopg import register_vector
 
 from newsearch.embeddings import DEFAULT_MODEL_NAME, embed_passage
-from newsearch.schema import FeedItemRecord
+from newsearch.lang import detect_article_language
+from newsearch.schema import FeedItemRecord, PageRecord
+from newsearch.urls import extract_host
 
 ENVELOPE_VERSION = 1
 MAX_REJECTED_PAYLOAD_BYTES = 65536
@@ -195,6 +197,73 @@ VALUES (%(normalized_url)s, %(article_id)s)
 ON CONFLICT (normalized_url) DO NOTHING
 """
 
+_ENSURE_HOST_SQL = """
+INSERT INTO hosts (host)
+VALUES (%(host)s)
+ON CONFLICT (host) DO NOTHING
+"""
+
+_ENQUEUE_FETCH_JOB_SQL = """
+INSERT INTO fetch_jobs (article_id, host, url, state, enqueued_at, next_attempt_at)
+VALUES (%(article_id)s, %(host)s, %(url)s, 'pending', %(enqueued_at)s, %(enqueued_at)s)
+ON CONFLICT (article_id) DO UPDATE SET
+    host = EXCLUDED.host,
+    url = EXCLUDED.url,
+    state = 'pending',
+    attempts = 0,
+    next_attempt_at = EXCLUDED.enqueued_at,
+    last_error = NULL,
+    updated_at = now()
+WHERE fetch_jobs.state IN ('done', 'failed')
+"""
+
+_SELECT_ARTICLE_FOR_PAGE_SQL = """
+SELECT
+    title,
+    summary,
+    feed_published_at,
+    discovered_at,
+    page_version,
+    page_hash,
+    duplicate_of
+FROM articles
+WHERE article_id = %(article_id)s
+FOR UPDATE
+"""
+
+_UPDATE_PAGE_SQL = """
+UPDATE articles
+SET
+    body = %(body)s,
+    canonical_url = %(canonical_url)s,
+    page_published_at = %(page_published_at)s,
+    page_lang = %(page_lang)s,
+    page_version = %(page_version)s,
+    page_hash = %(page_hash)s,
+    published_at = %(published_at)s,
+    published_at_source = %(published_at_source)s,
+    language = %(language)s,
+    language_source = %(language_source)s,
+    language_conflict = %(language_conflict)s,
+    ts_config = %(ts_config)s::regconfig,
+    tsv = setweight(to_tsvector(%(ts_config)s::regconfig, title), 'A')
+        || setweight(to_tsvector(%(ts_config)s::regconfig, COALESCE(summary, '')), 'B')
+        || setweight(to_tsvector(%(ts_config)s::regconfig, COALESCE(%(body)s, '')), 'C'),
+    body_status = 'fetched',
+    fetched_at = %(fetched_at)s,
+    body_indexed_at = %(body_indexed_at)s,
+    updated_at = now()
+WHERE article_id = %(article_id)s
+  AND (
+      page_version IS NULL
+      OR (
+          %(page_version)s > page_version
+          AND %(page_hash)s IS DISTINCT FROM page_hash
+      )
+  )
+RETURNING article_id
+"""
+
 _UPSERT_REJECTED_SQL = """
 INSERT INTO rejected_items (
     stage,
@@ -330,4 +399,159 @@ def upsert_feed_item(
                     {"normalized_url": alias, "article_id": target_id},
                 )
 
+            if item.body_status == "pending" and status in ("inserted", "updated"):
+                host = extract_host(item.url)
+                cur.execute(_ENSURE_HOST_SQL, {"host": host})
+                cur.execute(
+                    _ENQUEUE_FETCH_JOB_SQL,
+                    {
+                        "article_id": target_id,
+                        "host": host,
+                        "url": item.url,
+                        "enqueued_at": now_ts,
+                    },
+                )
+
     return UpsertOutcome(article_id=target_id, status=status)
+
+
+def _register_alias_with_dedup(
+    cur: psycopg.Cursor,
+    *,
+    normalized_url: str,
+    article_id: UUID,
+    discovered_at: datetime,
+) -> None:
+    """Insert URL alias; if already owned by another article, mark the later one duplicate_of (D11)."""
+    cur.execute(
+        """
+        SELECT au.article_id, a.discovered_at, a.duplicate_of
+        FROM article_urls au
+        JOIN articles a ON a.article_id = au.article_id
+        WHERE au.normalized_url = %(normalized_url)s
+        FOR UPDATE OF a
+        """,
+        {"normalized_url": normalized_url},
+    )
+    existing = cur.fetchone()
+    if existing is None:
+        cur.execute(
+            _INSERT_ALIAS_SQL,
+            {"normalized_url": normalized_url, "article_id": article_id},
+        )
+        return
+
+    other_id, other_discovered_at, other_duplicate_of = existing
+    if other_id == article_id:
+        return
+
+    survivor_other = other_duplicate_of or other_id
+    # Earlier discovered_at wins; ties broken by smallest UUID (D11)
+    if (other_discovered_at, str(survivor_other)) <= (discovered_at, str(article_id)):
+        cur.execute(
+            """
+            UPDATE articles
+            SET duplicate_of = %(survivor)s,
+                updated_at = now()
+            WHERE article_id = %(loser)s
+              AND duplicate_of IS NULL
+            """,
+            {"survivor": survivor_other, "loser": article_id},
+        )
+    else:
+        cur.execute(
+            """
+            UPDATE articles
+            SET duplicate_of = %(survivor)s,
+                updated_at = now()
+            WHERE article_id = %(loser)s
+              AND duplicate_of IS NULL
+            """,
+            {"survivor": article_id, "loser": other_id},
+        )
+        cur.execute(
+            """
+            UPDATE article_urls
+            SET article_id = %(survivor)s
+            WHERE normalized_url = %(normalized_url)s
+            """,
+            {"survivor": article_id, "normalized_url": normalized_url},
+        )
+
+
+def upsert_page_data(
+    conn: psycopg.Connection,
+    page: PageRecord,
+    *,
+    feed_lang: str | None = None,
+    body_indexed_at: datetime | None = None,
+) -> UpsertOutcome:
+    """Atomically upsert stage-2 page columns guarded by page_version and recompute tsv (D9, D11, D12)."""
+    now_ts = body_indexed_at or datetime.now(timezone.utc)
+
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(_SELECT_ARTICLE_FOR_PAGE_SQL, {"article_id": page.article_id})
+            row = cur.fetchone()
+            if row is None:
+                raise ValueError(f"Article {page.article_id} not found for stage-2 upsert")
+
+            title, summary, feed_published_at, discovered_at, _pv, _ph, _dup = row
+
+            if page.page_published_at is not None:
+                published_at = page.page_published_at
+                published_at_source = "jsonld"
+            elif feed_published_at is not None:
+                published_at = feed_published_at
+                published_at_source = "feed"
+            else:
+                published_at = discovered_at
+                published_at_source = "discovered"
+
+            lang_sample = " ".join(p for p in (title, summary, page.body[:1500]) if p)
+            lang_decision = detect_article_language(
+                lang_sample,
+                page_lang=page.page_lang,
+                feed_lang=feed_lang,
+            )
+
+            cur.execute(
+                _UPDATE_PAGE_SQL,
+                {
+                    "article_id": page.article_id,
+                    "body": page.body,
+                    "canonical_url": page.canonical_url,
+                    "page_published_at": page.page_published_at,
+                    "page_lang": page.page_lang,
+                    "page_version": page.page_version,
+                    "page_hash": page.page_hash,
+                    "published_at": published_at,
+                    "published_at_source": published_at_source,
+                    "language": lang_decision.language,
+                    "language_source": lang_decision.language_source,
+                    "language_conflict": lang_decision.language_conflict,
+                    "ts_config": lang_decision.ts_config,
+                    "fetched_at": page.fetched_at,
+                    "body_indexed_at": now_ts,
+                },
+            )
+            updated_row = cur.fetchone()
+            status: Literal["inserted", "updated", "unchanged"] = (
+                "updated" if updated_row is not None else "unchanged"
+            )
+
+            _register_alias_with_dedup(
+                cur,
+                normalized_url=page.final_url,
+                article_id=page.article_id,
+                discovered_at=discovered_at,
+            )
+            if page.canonical_url and page.canonical_url != page.final_url:
+                _register_alias_with_dedup(
+                    cur,
+                    normalized_url=page.canonical_url,
+                    article_id=page.article_id,
+                    discovered_at=discovered_at,
+                )
+
+    return UpsertOutcome(article_id=page.article_id, status=status)

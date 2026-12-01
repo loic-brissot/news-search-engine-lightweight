@@ -1,7 +1,7 @@
 ---
 id: TASK-6
 title: Article bodies are fetched politely and indexed as a second stage
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T11:47:00Z'
 labels: []
@@ -24,11 +24,11 @@ Checkpoint 3. Feed summaries are short, so body text improves lexical recall, bu
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Fetch jobs are claimed with SKIP LOCKED only for hosts whose next_allowed_at has passed, so requests to one host are at least 5 seconds apart across any number of workers
-- [ ] #2 robots.txt (cached 24h, 5xx means disallow), the tdm-reservation header and fetch_body: false all prevent body fetching and set the matching body_status
-- [ ] #3 Transient failures retry with backoff and Retry-After, then end as body_status fetch_failed after 5 attempts while the article stays searchable
-- [ ] #4 Stage 2 writes only page-owned columns, guarded by page_version, and recomputes the tsvector with body weight C
-- [ ] #5 Canonical and post-redirect URLs become aliases; a canonical URL owned by another article sets duplicate_of on the later one
-- [ ] #6 Body text is never returned by the API
-- [ ] #7 enqueued_at, claimed_at, fetched_at and body_indexed_at are recorded
+- [x] #1 Fetch jobs are claimed with SKIP LOCKED only for hosts whose next_allowed_at has passed, so requests to one host are at least 5 seconds apart across any number of workers
+- [x] #2 robots.txt (cached 24h, 5xx means disallow), the tdm-reservation header and fetch_body: false all prevent body fetching and set the matching body_status
+- [x] #3 Transient failures retry with backoff and Retry-After, then end as body_status fetch_failed after 5 attempts while the article stays searchable
+- [x] #4 Stage 2 writes only page-owned columns, guarded by page_version, and recomputes the tsvector with body weight C
+- [x] #5 Canonical and post-redirect URLs become aliases; a canonical URL owned by another article sets duplicate_of on the later one
+- [x] #6 Body text is never returned by the API
+- [x] #7 enqueued_at, claimed_at, fetched_at and body_indexed_at are recorded
 <!-- AC:END -->
